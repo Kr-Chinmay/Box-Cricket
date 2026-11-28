@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#07120d">
     <title>Box Cricket — Physics Prototype</title>
-    <link rel="stylesheet" href="styles.css?v=voice-callouts-v3">
+    <link rel="stylesheet" href="styles.css?v=tap-targets-v1">
   </head>
   <body>
     <main class="game-shell">
@@ -46,8 +46,8 @@
             <p class="eyebrow">Box Cricket guide</p>
             <h1>How to Play</h1>
             <ol>
-              <li><strong>Swipe forward</strong> inside the court to play a shot.</li>
-              <li>Angle your swipe <strong>left or right</strong> to choose the shot direction.</li>
+              <li><strong>Tap a letter</strong> as the ball reaches the batter to play a shot.</li>
+              <li><strong>D</strong> is straight. A–C aim to leg on the left. E–G aim to off on the right.</li>
               <li>Turn <strong>Loft</strong> on for a higher, riskier shot.</li>
               <li>Strike when the marker is near the green <strong>Perfect</strong> zone.</li>
               <li>Watch the delivery call: <strong>Straight, Leg-spin, or Off-spin.</strong></li>
@@ -82,18 +82,27 @@
       </section>
 
       <section class="controls" aria-label="Prototype controls">
-        <p id="status" aria-live="polite">Swipe forward in the court to play a shot.</p>
         <div class="timing-panel" aria-label="Shot timing gauge">
           <div class="timing-labels" aria-hidden="true"><span>EARLY</span><strong>PERFECT</strong><span>LATE</span></div>
           <div class="timing-gauge"><span id="timing-marker" class="timing-marker"></span></div>
         </div>
-        <div class="button-row">
+        <div class="shot-deck">
+          <fieldset id="shot-targets" aria-label="Shot direction" disabled>
+            <button type="button" aria-label="A, 70 degrees to leg">A</button>
+            <button type="button" aria-label="B, 47 degrees to leg">B</button>
+            <button type="button" aria-label="C, 23 degrees to leg">C</button>
+            <button type="button" aria-label="D, straight">D</button>
+            <button type="button" aria-label="E, 23 degrees to off">E</button>
+            <button type="button" aria-label="F, 47 degrees to off">F</button>
+            <button type="button" aria-label="G, 70 degrees to off">G</button>
+          </fieldset>
           <button id="loft" class="loft-button" type="button" aria-pressed="false">Loft: Off</button>
         </div>
-        <p id="shot-hint" class="hint">Choose Loft before the release. Watch the underarm delivery, then swipe forward from straight to 70° left or right before the ball reaches Lohit's stumps.</p>
+        <p id="status" aria-live="polite">Tap a letter as the ball reaches the batter.</p>
+        <p id="shot-hint" class="hint">D is straight. Turn Loft on for a higher shot.</p>
       </section>
     </main>
     <!-- Version the game script itself so GitHub Pages/browser caches cannot retain an older build. -->
-    <script src="app.js?v=voice-callouts-v3"></script>
+    <script src="app.js?v=tap-targets-v1"></script>
   </body>
 </html>

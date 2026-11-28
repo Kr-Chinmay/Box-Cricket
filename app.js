@@ -3,6 +3,7 @@
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const loftButton = document.getElementById("loft");
+const shotTargets = document.getElementById("shot-targets");
 const timingMarker = document.getElementById("timing-marker");
 const scoreElement = document.getElementById("score");
 const oversElement = document.getElementById("overs");
@@ -544,7 +545,6 @@ let deliveryDeck = [];
 // Open with the shot guide 30° toward leg side (screen-left), clear of the bowler and front-wall labels.
 const defaultShotAngle = -30 * Math.PI / 180;
 let shotAngle = defaultShotAngle;
-let swipeStart = null;
 let loftSelected = false;
 let timingPosition = 0.5;
 let timingRunning = true;
@@ -829,6 +829,7 @@ function resumeFrozenMatch() {
   pauseSnapshot = null;
   pauseButton.disabled = false;
   hideGameMenu();
+  shotTargets.disabled = !isBallPlayable();
   audioManager.startForGameplay();
   lastFrame = now;
   if (startingFresh) {
@@ -845,7 +846,7 @@ function pauseMatch() {
     timingWasRunning: timingRunning
   };
   timingRunning = false;
-  swipeStart = null;
+  shotTargets.disabled = true;
   matchState = "paused";
   pauseButton.disabled = true;
   showGameMenu("resume");
@@ -862,6 +863,7 @@ function showFreshStartMenu() {
   matchState = "paused";
   pauseButton.disabled = true;
   statusElement.textContent = "Tap Start Match when you're ready.";
+  shotTargets.disabled = true;
   showGameMenu("start");
 }
 
@@ -886,7 +888,7 @@ function updateHud() {
   oversElement.textContent = `${formatOvers(ballsBowled)} / 4`;
   targetElement.textContent = String(matchConfig.target);
   activeBatterElement.textContent = activeBatter().name;
-  shotHintElement.textContent = `Choose Loft before the release. Watch the underarm delivery, then swipe forward from straight to 70° left or right before the ball reaches ${activeBatter().name}'s stumps.`;
+  shotHintElement.textContent = `Tap a letter as the ball reaches ${activeBatter().name}. D is straight. Turn Loft on for a higher shot.`;
   const runsRequired = Math.max(0, matchConfig.target - score);
   runsRequiredElement.textContent = runsRequired === 0
     ? "Target reached"
@@ -964,7 +966,7 @@ function showSamratRewardOffer(result) {
   delivery.phase = "bonusOffer";
   inPlay = false;
   timingRunning = false;
-  swipeStart = null;
+  shotTargets.disabled = true;
   driveAnimation.phase = "idle";
   loftButton.disabled = true;
   bonusTitleElement.textContent = "Unlock Samrat?";
@@ -1039,7 +1041,7 @@ function beginNextBatterTransition(result) {
   delivery.phase = "batterChange";
   inPlay = false;
   timingRunning = false;
-  swipeStart = null;
+  shotTargets.disabled = true;
   driveAnimation.phase = "idle";
   loftButton.disabled = true;
   statusElement.textContent = `${dismissal} — ${nextBatter.name} is coming in.`;
@@ -1071,7 +1073,7 @@ function endMatch(reason, result = null) {
   delivery.phase = "complete";
   inPlay = false;
   timingRunning = false;
-  swipeStart = null;
+  shotTargets.disabled = true;
   loftButton.disabled = true;
   pauseButton.disabled = true;
 
@@ -1925,7 +1927,7 @@ function beginDelivery(now) {
 function releaseDelivery(now) {
   placeBallInBowlerHand(1);
   // A deliberately gentle first-version underarm ball: one clear bounce and enough time
-  // for a phone player to see it, judge it, and complete a swipe.
+  // for a phone player to see it, judge it, and tap a target.
   ball.vy = 0.9;
   ball.vz = -5.76;
   configurePlannedDeliveryPath();
@@ -1938,7 +1940,7 @@ function releaseDelivery(now) {
   timingPosition = timingProfile.startPosition;
   timingMarker.style.left = `${timingPosition * 100}%`;
   audioManager.playRelease();
-  statusElement.textContent = "Ball released — swipe as it reaches Lohit.";
+  statusElement.textContent = `Ball released — tap a letter as it reaches ${activeBatter().name}.`;
 }
 
 function isBallPlayable() {
@@ -1984,6 +1986,10 @@ function updateDelivery(dt) {
   ball.x += ball.vx * dt;
   if (!delivery.bounced) ball.y += ball.vy * dt;
   ball.z += ball.vz * dt;
+
+  // A tap goes straight to contact, so the batter takes his backlift as the ball
+  // enters reach. An unplayed delivery naturally carries him back to his stance.
+  driveAnimation.phase = isBallPlayable() ? "backlift" : "idle";
 
   if (!delivery.bounced && ball.y - ball.radius <= 0) {
     ball.y = ball.radius;
@@ -2337,20 +2343,15 @@ function createShotProfile(timing, lofted) {
   };
 }
 
-function launchBall(angle) {
-  if (!isBallPlayable()) {
-    statusElement.textContent = "Wait for the ball to reach Lohit before playing the shot.";
-    return;
-  }
-  // Capture the marker on the same event that releases the swipe, not on the previous
-  // animation frame, so its displayed position and scoring result always agree.
-  updateTimingGauge(performance.now());
+function launchBall(angle, pressedAt) {
+  if (shotTargets.disabled || !isBallPlayable()) return;
+  shotTargets.disabled = true;
+  shotAngle = angle;
+  // Sample the same timing profile at initial contact with the button.
+  updateTimingGauge(pressedAt);
   const timing = getTimingResult(timingPosition);
   audioManager.playBat(timing);
-  // Freeze the marker where the player pressed Launch so the result remains visible.
   timingRunning = false;
-  // The player has already lifted the bat during the swipe. At release, show impact
-  // immediately—on the same frame that the ball leaves Lohit's contact area.
   driveAnimation.phase = "contact";
   driveAnimation.startedAt = performance.now();
   // Pull the delivery into Lohit's contact area before sending it away from the bat.
@@ -2435,56 +2436,6 @@ function clampShotAngle(angle) {
   return Math.max(-limit, Math.min(limit, angle));
 }
 
-function describeAngle(angle) {
-  if (angle < -0.12) return "Leg-side";
-  if (angle > 0.12) return "Off-side";
-  return "Straight";
-}
-
-function startSwipe(event) {
-  if (!isMatchActive()) return;
-  if (!isBallPlayable()) {
-    if (!inPlay) statusElement.textContent = "Wait for the underarm ball to reach Lohit.";
-    return;
-  }
-  const rect = canvas.getBoundingClientRect();
-  swipeStart = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-  // A compact raised-bat pose starts as the player begins the forward gesture.
-  driveAnimation.phase = "backlift";
-  driveAnimation.startedAt = performance.now();
-  canvas.setPointerCapture?.(event.pointerId);
-}
-
-function previewSwipe(event) {
-  if (!swipeStart || !isBallPlayable()) return;
-  const rect = canvas.getBoundingClientRect();
-  const dx = event.clientX - rect.left - swipeStart.x;
-  const forward = swipeStart.y - (event.clientY - rect.top);
-  if (forward < 8) return;
-  shotAngle = clampShotAngle(Math.atan2(dx, forward));
-  statusElement.textContent = `${describeAngle(shotAngle)} shot selected — release to play.`;
-}
-
-function finishSwipe(event) {
-  if (!swipeStart) return;
-  if (!isBallPlayable()) {
-    swipeStart = null;
-    driveAnimation.phase = "idle";
-    return;
-  }
-  const rect = canvas.getBoundingClientRect();
-  const dx = event.clientX - rect.left - swipeStart.x;
-  const forward = swipeStart.y - (event.clientY - rect.top);
-  swipeStart = null;
-  if (forward < 34) {
-    driveAnimation.phase = "idle";
-    statusElement.textContent = "Swipe forward to play a shot.";
-    return;
-  }
-  shotAngle = clampShotAngle(Math.atan2(dx, forward));
-  launchBall(shotAngle);
-}
-
 function toggleLoft() {
   if (!isMatchActive() || inPlay) return;
   audioManager.playUi();
@@ -2498,7 +2449,7 @@ function toggleLoft() {
 function showShotSelection() {
   const shotType = loftSelected ? "Lofted" : "Grounded";
   statusElement.textContent = isBallPlayable()
-    ? `${shotType} shot selected — swipe forward to play.`
+    ? `${shotType} shot selected — tap a letter to play.`
     : `${shotType} shot prepared — wait for the underarm delivery.`;
 }
 
@@ -2507,18 +2458,25 @@ function frame(now) {
   lastFrame = now;
   updateTimingGauge(now);
   update(dt);
+  const disableTargets = !isBallPlayable();
+  if (shotTargets.disabled !== disableTargets) shotTargets.disabled = disableTargets;
   drawCourt();
   drawBall();
   requestAnimationFrame(frame);
 }
 
-canvas.addEventListener("pointerdown", startSwipe);
-canvas.addEventListener("pointermove", previewSwipe);
-canvas.addEventListener("pointerup", finishSwipe);
-canvas.addEventListener("pointercancel", () => {
-  swipeStart = null;
-  driveAnimation.phase = "idle";
-  if (isBallPlayable()) statusElement.textContent = "Swipe forward in the court to play a shot.";
+Array.from(shotTargets.elements).forEach((button, index, buttons) => {
+  const angle = (index / (buttons.length - 1) * 2 - 1) * 70 * Math.PI / 180;
+  button.style.setProperty("--x", Math.sin(angle));
+  button.style.setProperty("--y", 1 - Math.cos(angle));
+  button.addEventListener("pointerdown", (event) => {
+    if (event.isPrimary && event.button === 0) launchBall(angle, event.timeStamp);
+  });
+  // Keyboard and assistive activations have no pointer press. Ignore the
+  // follow-up click produced when a touch or mouse button is released.
+  button.addEventListener("click", (event) => {
+    if (event.detail === 0 && !event.pointerType) launchBall(angle, event.timeStamp);
+  });
 });
 loftButton.addEventListener("click", toggleLoft);
 pauseButton.addEventListener("click", pauseMatch);

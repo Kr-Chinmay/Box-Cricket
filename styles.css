@@ -16,10 +16,14 @@ body {
 }
 
 .game-shell {
+  --target-size: clamp(44px, 12vw, 50px);
+  --radius: min(166px, calc((100vw - 40px - var(--target-size) - 4px) / 1.88));
+  --arc-height: calc(var(--target-size) + 0.658 * var(--radius));
+  --court-height: 62vh;
   width: min(100%, 470px);
   min-height: 100vh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  align-content: start;
   padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
 }
 
@@ -79,27 +83,25 @@ strong { font-size: 1.55rem; }
 
 canvas {
   width: 100%;
-  height: min(62vh, 760px);
+  height: min(var(--court-height), 760px);
+  /* Leave room for the entire batting arc below the court on short screens. */
+  height: clamp(235px, calc(100svh - var(--arc-height) - 205px - env(safe-area-inset-bottom)), min(var(--court-height), 760px));
   display: block;
   border-radius: 18px;
   background: #030604;
   box-shadow: 0 18px 52px rgba(0, 0, 0, 0.45);
-  /* The court owns vertical swipes; otherwise Android Chrome cancels a shot to scroll the page. */
-  touch-action: none;
-  overscroll-behavior: contain;
 }
 
 /* Never let an old browser-painted canvas frame flash before the 3D batter is ready. */
 canvas.is-loading { visibility: hidden; }
 
-.controls { padding: 14px 4px 0; text-align: center; }
-#status { margin: 0 0 10px; min-height: 1.4em; color: #f3d37c; }
-.timing-panel { margin: 0 4px 12px; }
+.controls { padding: 6px 4px 0; text-align: center; }
+#status { margin: 6px 0 0; min-height: 1.4em; color: #f3d37c; }
+.timing-panel { margin: 0 4px 6px; }
 .timing-labels { display: flex; justify-content: space-between; margin: 0 2px 5px; color: #aeb7ac; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.08em; }
 .timing-labels strong { color: #7ddc93; font-size: inherit; }
 .timing-gauge { position: relative; height: 18px; overflow: hidden; border: 2px solid #e4e7da; border-radius: 999px; background: linear-gradient(90deg, #8a3328 0 26%, #d4a03b 26% 39%, #4f9c5a 39% 61%, #d4a03b 61% 74%, #8a3328 74% 100%); box-shadow: inset 0 1px 3px rgba(0,0,0,.45); }
 .timing-marker { position: absolute; top: -4px; bottom: -4px; left: 50%; width: 4px; border-radius: 4px; background: #ffffff; box-shadow: 0 0 8px rgba(255,255,255,.95); transform: translateX(-50%); }
-.button-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
 button {
   min-height: 52px;
   border: 0;
@@ -112,6 +114,39 @@ button {
   cursor: pointer;
 }
 button:disabled { opacity: 0.55; cursor: wait; }
+.shot-deck {
+  position: relative;
+  height: var(--arc-height);
+}
+#shot-targets { position: absolute; inset: 0; margin: 0; padding: 0; border: 0; min-width: 0; }
+#shot-targets button {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translate(calc(-50% + var(--x) * var(--radius)), calc(var(--y) * var(--radius)));
+  width: var(--target-size);
+  height: var(--target-size);
+  min-height: 0;
+  padding: 0;
+  border: 1.5px solid #c9cec9;
+  border-radius: 50%;
+  background: #000;
+  color: #fff;
+  font-size: 1.12rem;
+  font-weight: 800;
+  touch-action: manipulation;
+  user-select: none;
+}
+#shot-targets button:disabled { opacity: 1; cursor: default; }
+#shot-targets button:focus-visible { outline: 3px solid #ffd176; outline-offset: 2px; }
+.shot-deck .loft-button {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  min-height: 44px;
+  padding: 0 16px;
+}
 .loft-button { background: #264d94; color: #f5f8ff; }
 .loft-button.is-selected { background: #e07525; color: #1d0e05; box-shadow: inset 0 0 0 2px #ffd176; }
 .hint { margin: 10px 8px 0; color: #b7c3b7; font-size: 0.82rem; line-height: 1.4; }
@@ -203,8 +238,17 @@ button:disabled { opacity: 0.55; cursor: wait; }
 .bonus-actions button:disabled { opacity: .72; }
 
 @media (min-width: 600px) {
-  .game-shell { min-height: 0; }
-  canvas { height: min(74vh, 760px); }
+  .game-shell { min-height: 0; --court-height: 74vh; }
+}
+
+@media (max-height: 700px) {
+  .game-shell { padding-top: max(6px, env(safe-area-inset-top)); }
+  .scoreboard { padding-top: 0; }
+  .match-summary { padding-bottom: 6px; }
+  .active-batter-row { margin-bottom: 5px; }
+  canvas {
+    height: clamp(235px, calc(100svh - var(--arc-height) - 177px - env(safe-area-inset-bottom)), var(--court-height));
+  }
 }
 
 @media (max-width: 360px) {
