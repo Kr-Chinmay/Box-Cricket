@@ -508,6 +508,12 @@ const fielders = [
   { id: "leg-side", label: "Leg-side wall fielder", x: -9.8, z: 3.2, homeX: -9.8, homeZ: 3.2, height: 78, mirror: false, pose: "side", radius: 1.18, catchRadius: 0.92, catchMinHeight: 1.4, catchMaxHeight: 2.85, action: "ready", speed: 0 },
   { id: "off-side", label: "Off-side wall fielder", x: 9.8, z: 3.2, homeX: 9.8, homeZ: 3.2, height: 78, mirror: true, pose: "side", radius: 1.18, catchRadius: 0.92, catchMinHeight: 1.4, catchMaxHeight: 2.85, action: "ready", speed: 0 }
 ];
+// Each row follows the fielders array: deep left, deep right, leg side, off side.
+const fieldPlacements = {
+  straight: [[-5.4, 17.8], [11.2, 17.8], [-9.8, 3.2], [9.8, 3.2]],
+  "leg-spin": [[-4.1, 17.8], [11.2, 19.2], [-9.8, 4.5], [9.8, 3.2]],
+  "off-spin": [[-5.4, 19.2], [8.5, 17.8], [-9.8, 3.2], [9.8, 4.5]]
+};
 // Once he has released the underarm delivery, the bowler becomes the fifth active fielder.
 const bowlerFielder = {
   id: "bowler",
@@ -1134,6 +1140,7 @@ function startNewMatch() {
   matchResultElement.hidden = true;
   matchResultElement.setAttribute("aria-hidden", "true");
   hideSamratRewardOffer();
+  setFieldPlacement("straight");
   resetFielderPositions();
   updateHud();
   setLastBall("—");
@@ -1318,10 +1325,12 @@ function drawShotGuide() {
 }
 
 function drawDeliveryCue() {
-  if (delivery.phase !== "windup" || !delivery.plan) return;
-  const progress = Math.min(1, Math.max(0, (visualGameTime() - delivery.windupAt) / deliveryWindupMs));
-  // It arrives during the set-up, then disappears as the bowler's hand releases the ball.
-  const alpha = Math.min(1, progress / 0.16) * Math.min(1, (1 - progress) / 0.24);
+  if (!delivery.plan || !["held", "windup"].includes(delivery.phase)) return;
+  const progress = delivery.phase === "windup"
+    ? Math.min(1, Math.max(0, (visualGameTime() - delivery.windupAt) / deliveryWindupMs))
+    : 0;
+  // Show the call during the field change and fade it as the ball is released.
+  const alpha = delivery.phase === "held" ? 1 : Math.min(1, (1 - progress) / 0.24);
   if (alpha <= 0) return;
 
   // Keep the call high in the far-end roof space, clear of the bowler, ball path,
@@ -1807,6 +1816,13 @@ function resetFielderPositions() {
   fieldingPlay = null;
 }
 
+function setFieldPlacement(type) {
+  const positions = fieldPlacements[type] || fieldPlacements.straight;
+  fielders.forEach((fielder, index) => {
+    [fielder.homeX, fielder.homeZ] = positions[index];
+  });
+}
+
 function update(dt) {
   if (!isMatchActive()) return;
   updateFielders(dt);
@@ -1960,6 +1976,14 @@ function updateDelivery(dt) {
   const now = performance.now();
   if (delivery.phase === "held") {
     placeBallInBowlerHand();
+    const fieldSettled = fielders.every((fielder) =>
+      Math.hypot(fielder.x - fielder.homeX, fielder.z - fielder.homeZ) <= 0.08
+    );
+    if (!fieldSettled) {
+      // Preserve a readable settled field before the bowler begins his wind-up.
+      delivery.nextAt = Math.max(delivery.nextAt, now + 700);
+      return;
+    }
     if (now >= delivery.nextAt) beginDelivery(now);
     return;
   }
@@ -2412,6 +2436,7 @@ function resetBall(message) {
   delivery.nextAt = performance.now() + deliveryDelayMs;
   delivery.bounced = false;
   delivery.plan = deliveryDeck[ballsBowled] || null;
+  setFieldPlacement(delivery.plan?.type);
   delivery.spin = null;
   placeBallInBowlerHand();
   inPlay = false;
