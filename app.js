@@ -20,10 +20,18 @@ const resultCopyElement = document.getElementById("result-copy");
 const playAgainButton = document.getElementById("play-again");
 const bonusRewardElement = document.getElementById("bonus-reward");
 const bonusTitleElement = document.getElementById("bonus-title");
+const bonusDismissalElement = document.getElementById("bonus-dismissal");
 const bonusCopyElement = document.getElementById("bonus-copy");
 const bonusStateElement = document.getElementById("bonus-state");
 const watchAdButton = document.getElementById("watch-ad");
 const skipSamratButton = document.getElementById("skip-samrat");
+const inningsBreakElement = document.getElementById("innings-break");
+const inningsBreakTitle = document.getElementById("innings-break-title");
+const inningsBreakDismissal = document.getElementById("innings-break-dismissal");
+const inningsBreakOver = document.getElementById("innings-break-over");
+const inningsBreakScore = document.getElementById("innings-break-score");
+const inningsBreakChase = document.getElementById("innings-break-chase");
+const inningsBreakContinue = document.getElementById("innings-break-continue");
 const pauseButton = document.getElementById("pause-match");
 const gameMenuElement = document.getElementById("game-menu");
 const menuHomeElement = document.getElementById("menu-home");
@@ -579,6 +587,7 @@ let activeBatterIndex = 0;
 let batterChange = null;
 let bonusDecision = "pending";
 let pendingBonusWicket = null;
+let pendingInningsBreak = null;
 let rewardResolveAt = 0;
 let matchState = "paused";
 let menuMode = "start";
@@ -853,7 +862,7 @@ function resumeFrozenMatch() {
 }
 
 function pauseMatch() {
-  if (!isMatchActive()) return;
+  if (!isMatchActive() || ["bonusOffer", "rewardMock", "inningsBreak"].includes(delivery.phase)) return;
   audioManager.playUi();
   audioManager.pauseForOverlay();
   pauseSnapshot = {
@@ -952,20 +961,24 @@ function completeBall() {
     endMatch("win");
     return;
   }
+  if (wickets >= matchConfig.maxWickets) {
+    endMatch("wicket", result);
+    return;
+  }
   if (ballsBowled >= matchConfig.totalBalls) {
-    endMatch("overs");
+    endMatch("overs", result);
     return;
   }
   if (shouldOfferSamrat(result)) {
     showSamratRewardOffer(result);
     return;
   }
-  if (wickets >= matchConfig.maxWickets) {
-    endMatch("wicket", result);
+  if (result.wicket) {
+    showInningsBreak(result, ballsBowled % 6 === 0);
     return;
   }
-  if (result.wicket) {
-    beginNextBatterTransition(result);
+  if (ballsBowled % 6 === 0) {
+    showInningsBreak(null, true);
     return;
   }
 
@@ -988,7 +1001,11 @@ function showSamratRewardOffer(result) {
   shotTargets.disabled = true;
   driveAnimation.phase = "idle";
   loftButton.disabled = true;
+  pauseButton.disabled = true;
   bonusTitleElement.textContent = "Unlock Samrat?";
+  const caughtBy = result.dismissal === "caught" && result.fielderLabel ? ` by ${result.fielderLabel}` : "";
+  bonusDismissalElement.textContent = `${activeBatter().name} is ${result.dismissal === "caught" ? "caught" : "bowled"}${caughtBy}.`;
+  bonusDismissalElement.hidden = false;
   bonusCopyElement.textContent = "Watch an ad to bring in powerful batter Samrat.";
   bonusStateElement.hidden = true;
   bonusStateElement.textContent = "";
@@ -1015,7 +1032,7 @@ function applyBonusLineupChoice(choice) {
     hideSamratRewardOffer();
     const wicket = pendingBonusWicket;
     pendingBonusWicket = null;
-    beginNextBatterTransition(wicket);
+    finishSamratChoice(wicket);
     return;
   }
 
@@ -1023,6 +1040,7 @@ function applyBonusLineupChoice(choice) {
   watchAdButton.disabled = true;
   skipSamratButton.disabled = true;
   bonusTitleElement.textContent = "Reward unlocked!";
+  bonusDismissalElement.hidden = true;
   bonusCopyElement.textContent = "Samrat is coming in.";
   bonusStateElement.hidden = false;
   bonusStateElement.textContent = "Preparing Samrat…";
@@ -1036,7 +1054,66 @@ function updateBonusRewardFlow() {
   hideSamratRewardOffer();
   const wicket = pendingBonusWicket;
   pendingBonusWicket = null;
-  beginNextBatterTransition(wicket);
+  finishSamratChoice(wicket);
+}
+
+function finishSamratChoice(result) {
+  if (ballsBowled % 6 === 0) {
+    showInningsBreak(result, true);
+  } else {
+    pauseButton.disabled = false;
+    beginNextBatterTransition(result);
+  }
+}
+
+function showInningsBreak(result, overComplete) {
+  const nextBatter = result ? activeLineup[activeBatterIndex + 1] : null;
+  if (result && !nextBatter) {
+    endMatch("wicket", result);
+    return;
+  }
+  if (nextBatter) loadBatterSprites(nextBatter);
+
+  pendingInningsBreak = { result };
+  delivery.phase = "inningsBreak";
+  timingRunning = false;
+  shotTargets.disabled = true;
+  loftButton.disabled = true;
+  pauseButton.disabled = true;
+  inningsBreakTitle.textContent = overComplete ? `End of over ${ballsBowled / 6}` : "Wicket!";
+  inningsBreakDismissal.hidden = !result;
+  if (result) {
+    const dismissal = result.dismissal === "caught" ? "caught" : "bowled";
+    const byFielder = result.dismissal === "caught" && result.fielderLabel ? ` by ${result.fielderLabel}` : "";
+    const nextMessage = activeBatterIndex + 1 === activeLineup.length - 1
+      ? `${nextBatter.name} is the last batter.`
+      : `${nextBatter.name} is next.`;
+    inningsBreakDismissal.textContent = `${activeBatter().name} is ${dismissal}${byFielder}. ${nextMessage}`;
+  }
+  inningsBreakOver.hidden = !overComplete;
+  if (overComplete) {
+    const runsNeeded = Math.max(0, matchConfig.target - score);
+    const ballsRemaining = Math.max(0, matchConfig.totalBalls - ballsBowled);
+    inningsBreakScore.textContent = `${score} / ${wickets}`;
+    inningsBreakChase.textContent = `${runsNeeded} run${runsNeeded === 1 ? "" : "s"} needed from ${ballsRemaining} ball${ballsRemaining === 1 ? "" : "s"}.`;
+  }
+  inningsBreakElement.hidden = false;
+  inningsBreakElement.setAttribute("aria-hidden", "false");
+  inningsBreakContinue.focus();
+}
+
+function continueInnings() {
+  if (delivery.phase !== "inningsBreak" || !pendingInningsBreak) return;
+  const { result } = pendingInningsBreak;
+  pendingInningsBreak = null;
+  inningsBreakElement.hidden = true;
+  inningsBreakElement.setAttribute("aria-hidden", "true");
+  pauseButton.disabled = false;
+  if (result) {
+    beginNextBatterTransition(result);
+  } else {
+    resetBall(`Ball ${ballsBowled + 1} of ${matchConfig.totalBalls} — choose Loft if you want a lofted shot.`);
+  }
 }
 
 function beginNextBatterTransition(result) {
@@ -1106,15 +1183,19 @@ function endMatch(reason, result = null) {
   } else if (reason === "wicket") {
     resultKickerElement.textContent = "Wicket down";
     const caught = result?.dismissal === "caught";
-    resultTitleElement.textContent = caught ? "Caught!" : "All out";
-    resultCopyElement.textContent = `${score} / ${wickets} in ${formatOvers(ballsBowled)} overs. You needed ${runsShort} more run${runsShort === 1 ? "" : "s"}.`;
+    resultTitleElement.textContent = "All out";
+    const dismissal = caught ? `caught${result.fielderLabel ? ` by ${result.fielderLabel}` : ""}` : "bowled";
+    resultCopyElement.textContent = `${activeBatter().name} is ${dismissal}. ${score} / ${wickets} in ${formatOvers(ballsBowled)} overs. You needed ${runsShort} more run${runsShort === 1 ? "" : "s"}.`;
     statusElement.textContent = caught
       ? `Caught by ${result.fielderLabel} — the match is over.`
       : "Bowled — the match is over.";
   } else {
     resultKickerElement.textContent = "Four overs complete";
     resultTitleElement.textContent = "Target missed";
-    resultCopyElement.textContent = `${score} / ${wickets} after 4 overs. You needed ${runsShort} more run${runsShort === 1 ? "" : "s"}.`;
+    const dismissal = result?.wicket
+      ? `${activeBatter().name} is ${result.dismissal === "caught" ? `caught${result.fielderLabel ? ` by ${result.fielderLabel}` : ""}` : "bowled"}. `
+      : "";
+    resultCopyElement.textContent = `${dismissal}${score} / ${wickets} after 4 overs. You needed ${runsShort} more run${runsShort === 1 ? "" : "s"}.`;
     statusElement.textContent = "Innings complete.";
   }
 
@@ -1135,6 +1216,7 @@ function startNewMatch() {
   batterChange = null;
   bonusDecision = "pending";
   pendingBonusWicket = null;
+  pendingInningsBreak = null;
   rewardResolveAt = 0;
   matchConfig.maxWickets = ordinaryLineup.length;
   matchState = "playing";
@@ -1149,6 +1231,8 @@ function startNewMatch() {
   matchResultElement.hidden = true;
   matchResultElement.setAttribute("aria-hidden", "true");
   hideSamratRewardOffer();
+  inningsBreakElement.hidden = true;
+  inningsBreakElement.setAttribute("aria-hidden", "true");
   setFieldPlacement("straight");
   resetFielderPositions();
   updateHud();
@@ -1404,7 +1488,7 @@ function drawBowler() {
   if (!bowlerSpriteReady) return;
   // After delivery, the bowler is the fifth fielding actor. Draw his action pose from
   // the same world coordinate used by the interception logic rather than leaving him frozen.
-  if (["shot", "fielderCaught", "fielderStopped", "dead"].includes(delivery.phase)) {
+  if (["shot", "fielderCaught", "fielderStopped", "dead", "inningsBreak"].includes(delivery.phase)) {
     drawFielder(bowlerFielder, getBowlerFieldSprite());
     return;
   }
@@ -1661,7 +1745,7 @@ function drawWallLabel(text, x, y, z, color, fontSize) {
 function drawBall() {
   // The held and wind-up sprite frames already contain the ball in the bowler's hand.
   // Draw the canvas ball only after his palm opens, so it visibly leaves that hand.
-  if (["held", "windup", "dead", "bonusOffer", "rewardMock", "batterChange", "complete"].includes(delivery.phase)) return;
+  if (["held", "windup", "dead", "bonusOffer", "rewardMock", "inningsBreak", "batterChange", "complete"].includes(delivery.phase)) return;
   const p = project(ball.x, ball.y, ball.z);
   const radius = Math.max(1.4, 5.46 * p.scale);
   const glow = ctx.createRadialGradient(p.x - radius * 0.25, p.y - radius * 0.3, 1, p.x, p.y, radius * 1.25);
@@ -1890,12 +1974,12 @@ function setFieldPlacement(type) {
 
 function update(dt) {
   if (!isMatchActive()) return;
-  updateFielders(dt);
-  if (delivery.phase === "bonusOffer") return;
+  if (delivery.phase === "bonusOffer" || delivery.phase === "inningsBreak") return;
   if (delivery.phase === "rewardMock") {
     updateBonusRewardFlow();
     return;
   }
+  updateFielders(dt);
   if (delivery.phase === "batterChange") {
     updateBatterChange();
     return;
@@ -2420,7 +2504,7 @@ function clampShotAngle(angle) {
 }
 
 function toggleLoft() {
-  if (!isMatchActive() || inPlay) return;
+  if (!isMatchActive() || inPlay || ["bonusOffer", "rewardMock", "inningsBreak"].includes(delivery.phase)) return;
   audioManager.playUi();
   loftSelected = !loftSelected;
   loftButton.classList.toggle("is-selected", loftSelected);
@@ -2461,6 +2545,10 @@ Array.from(shotTargets.elements).forEach((button, index, buttons) => {
   });
 });
 loftButton.addEventListener("click", toggleLoft);
+inningsBreakContinue.addEventListener("click", () => {
+  audioManager.playUi();
+  continueInnings();
+});
 pauseButton.addEventListener("click", pauseMatch);
 startResumeButton.addEventListener("click", () => {
   audioManager.prepareFromGesture();

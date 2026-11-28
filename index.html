@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#07120d">
     <title>Box Cricket — Physics Prototype</title>
-    <link rel="stylesheet" href="styles.css?v=ball-synchronised-timing-v1">
+    <link rel="stylesheet" href="styles.css?v=wicket-over-screens-v1">
   </head>
   <body>
     <main class="game-shell">
@@ -86,12 +86,27 @@
         <div class="bonus-card" role="dialog" aria-modal="true" aria-labelledby="bonus-title" aria-describedby="bonus-copy">
           <p class="eyebrow">Bonus batter</p>
           <h1 id="bonus-title">Unlock Samrat?</h1>
+          <p id="bonus-dismissal" class="bonus-dismissal"></p>
           <p id="bonus-copy">Watch an ad to bring in powerful batter Samrat.</p>
           <p id="bonus-state" class="bonus-state" hidden></p>
           <div class="bonus-actions">
             <button id="watch-ad" class="watch-ad-button" type="button">Watch Ad</button>
             <button id="skip-samrat" class="skip-bonus-button" type="button">Skip</button>
           </div>
+        </div>
+      </section>
+
+      <section id="innings-break" class="bonus-reward innings-break" aria-hidden="true" hidden>
+        <div class="bonus-card" role="dialog" aria-modal="true" aria-labelledby="innings-break-title">
+          <p class="eyebrow">Box Cricket</p>
+          <h1 id="innings-break-title"></h1>
+          <p id="innings-break-dismissal" hidden></p>
+          <div id="innings-break-over" class="innings-break-over" hidden>
+            <p>Score</p>
+            <strong id="innings-break-score"></strong>
+            <p id="innings-break-chase"></p>
+          </div>
+          <button id="innings-break-continue" class="watch-ad-button" type="button">Continue</button>
         </div>
       </section>
 
@@ -105,6 +120,6 @@
       </section>
     </main>
     <!-- Version the game script itself so GitHub Pages/browser caches cannot retain an older build. -->
-    <script src="app.js?v=mobile-loading-root-v2"></script>
+    <script src="app.js?v=wicket-over-screens-v1"></script>
   </body>
 </html>
