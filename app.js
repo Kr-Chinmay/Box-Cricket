@@ -347,7 +347,7 @@ function setSpriteSource(image, originalPath) {
     image.onerror = null;
     image.src = originalPath;
   };
-  image.src = `assets/optimized-v1/${originalPath.replace(/\.png$/, ".webp")}`;
+  image.src = originalPath.replace(/\.png$/, ".webp");
 }
 
 const lohitStanceSprite = new Image();

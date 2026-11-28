@@ -19,4 +19,4 @@ Serve the project directory using a local HTTP server. For example, if Python is
 
 ## Publish with GitHub Pages
 
-Upload the game files and the `assets/optimized-v1` folder while preserving their paths. The original PNG images provide a fallback if an optimized image cannot load. In repository settings, enable **Pages** and select the intended branch and root folder as the source.
+Upload the game files and the optimized WebP images to the repository root, alongside `index.html` and `app.js`. The original PNG images provide a fallback if an optimized image cannot load. In repository settings, enable **Pages** and select the intended branch and root folder as the source.
