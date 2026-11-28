@@ -826,6 +826,7 @@ function resumeFrozenMatch() {
 
   const startingFresh = menuMode === "start";
   matchState = "playing";
+  loftButton.disabled = pauseSnapshot?.loftWasDisabled ?? false;
   pauseSnapshot = null;
   pauseButton.disabled = false;
   hideGameMenu();
@@ -843,10 +844,12 @@ function pauseMatch() {
   audioManager.pauseForOverlay();
   pauseSnapshot = {
     startedAt: performance.now(),
-    timingWasRunning: timingRunning
+    timingWasRunning: timingRunning,
+    loftWasDisabled: loftButton.disabled
   };
   timingRunning = false;
   shotTargets.disabled = true;
+  loftButton.disabled = true;
   matchState = "paused";
   pauseButton.disabled = true;
   showGameMenu("resume");
@@ -857,13 +860,15 @@ function showFreshStartMenu() {
   startNewMatch();
   pauseSnapshot = {
     startedAt: performance.now(),
-    timingWasRunning: false
+    timingWasRunning: false,
+    loftWasDisabled: false
   };
   timingRunning = false;
   matchState = "paused";
   pauseButton.disabled = true;
   statusElement.textContent = "Tap Start Match when you're ready.";
   shotTargets.disabled = true;
+  loftButton.disabled = true;
   showGameMenu("start");
 }
 
@@ -2467,8 +2472,7 @@ function frame(now) {
 
 Array.from(shotTargets.elements).forEach((button, index, buttons) => {
   const angle = (index / (buttons.length - 1) * 2 - 1) * 70 * Math.PI / 180;
-  button.style.setProperty("--x", Math.sin(angle));
-  button.style.setProperty("--y", 1 - Math.cos(angle));
+  button.style.setProperty("--position", `${index / (buttons.length - 1) * 100}%`);
   button.addEventListener("pointerdown", (event) => {
     if (event.isPrimary && event.button === 0) launchBall(angle, event.timeStamp);
   });

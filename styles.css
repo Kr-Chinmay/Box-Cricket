@@ -16,9 +16,6 @@ body {
 }
 
 .game-shell {
-  --target-size: clamp(44px, 12vw, 50px);
-  --radius: min(166px, calc((100vw - 40px - var(--target-size) - 4px) / 1.88));
-  --arc-height: calc(var(--target-size) + 0.658 * var(--radius));
   --court-height: 62vh;
   width: min(100%, 470px);
   min-height: 100vh;
@@ -81,11 +78,10 @@ strong { font-size: 1.55rem; }
 .sound-button { background: #294039; }
 .sound-button[aria-pressed="false"] { background: #3e3028; color: #e2c7b7; }
 
+.court-area { position: relative; min-width: 0; }
 canvas {
   width: 100%;
   height: min(var(--court-height), 760px);
-  /* Leave room for the entire batting arc below the court on short screens. */
-  height: clamp(235px, calc(100svh - var(--arc-height) - 205px - env(safe-area-inset-bottom)), min(var(--court-height), 760px));
   display: block;
   border-radius: 18px;
   background: #030604;
@@ -115,15 +111,19 @@ button {
 }
 button:disabled { opacity: 0.55; cursor: wait; }
 .shot-deck {
-  position: relative;
-  height: var(--arc-height);
+  --target-size: min(44px, calc(14.2857% - 1.72px));
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 3px;
+  height: 92px;
 }
 #shot-targets { position: absolute; inset: 0; margin: 0; padding: 0; border: 0; min-width: 0; }
 #shot-targets button {
   position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translate(calc(-50% + var(--x) * var(--radius)), calc(var(--y) * var(--radius)));
+  top: var(--drop, 0px);
+  left: var(--position);
+  transform: translateX(calc(0% - var(--position)));
   width: var(--target-size);
   height: var(--target-size);
   min-height: 0;
@@ -137,6 +137,9 @@ button:disabled { opacity: 0.55; cursor: wait; }
   touch-action: manipulation;
   user-select: none;
 }
+#shot-targets button:nth-child(1), #shot-targets button:nth-child(7) { --drop: 16px; }
+#shot-targets button:nth-child(2), #shot-targets button:nth-child(6) { --drop: 10px; }
+#shot-targets button:nth-child(3), #shot-targets button:nth-child(5) { --drop: 4px; }
 #shot-targets button:disabled { opacity: 1; cursor: default; }
 #shot-targets button:focus-visible { outline: 3px solid #ffd176; outline-offset: 2px; }
 .shot-deck .loft-button {
@@ -146,6 +149,8 @@ button:disabled { opacity: 0.55; cursor: wait; }
   transform: translateX(-50%);
   min-height: 44px;
   padding: 0 16px;
+  border-radius: 999px;
+  font-size: 0.85rem;
 }
 .loft-button { background: #264d94; color: #f5f8ff; }
 .loft-button.is-selected { background: #e07525; color: #1d0e05; box-shadow: inset 0 0 0 2px #ffd176; }
@@ -246,9 +251,6 @@ button:disabled { opacity: 0.55; cursor: wait; }
   .scoreboard { padding-top: 0; }
   .match-summary { padding-bottom: 6px; }
   .active-batter-row { margin-bottom: 5px; }
-  canvas {
-    height: clamp(235px, calc(100svh - var(--arc-height) - 177px - env(safe-area-inset-bottom)), var(--court-height));
-  }
 }
 
 @media (max-width: 360px) {
