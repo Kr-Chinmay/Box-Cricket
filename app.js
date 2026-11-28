@@ -823,6 +823,7 @@ function resumeFrozenMatch() {
   });
   if (resetTime > 0) resetTime += pausedFor;
   if (batterChange) shiftPauseTimestamp(batterChange, "startedAt", pausedFor);
+  if (fieldingPlay) shiftPauseTimestamp(fieldingPlay, "expiresAt", pausedFor);
   shiftPauseTimestamp(driveAnimation, "startedAt", pausedFor);
   if (rewardResolveAt > 0) rewardResolveAt += pausedFor;
   if (pauseSnapshot?.timingWasRunning) {
@@ -1709,6 +1710,54 @@ function moveFieldingActor(actor, target, dt) {
   if (actor.action !== "catch" && actor.action !== "stop") actor.action = distance > 0.08 ? "shuffle" : "ready";
 }
 
+// Integrate the low ground drive with the same physics for the visible ball and
+// the fielder's prediction. A bounce happens once at impact; a rolling ball
+// instead loses speed gradually over time.
+function advanceGroundDrive(state, dt) {
+  const gravity = 9.8;
+  const rollingResistance = 3;
+  let remaining = dt;
+
+  while (remaining > 0.000001) {
+    if (state.rolling) {
+      const speed = Math.hypot(state.vx, state.vz);
+      const rollingTime = Math.min(remaining, speed / rollingResistance);
+      const distance = Math.max(0, speed * rollingTime - 0.5 * rollingResistance * rollingTime ** 2);
+      if (speed > 0) {
+        state.x += state.vx / speed * distance;
+        state.z += state.vz / speed * distance;
+        const nextSpeed = Math.max(0, speed - rollingResistance * rollingTime);
+        state.vx *= nextSpeed / speed;
+        state.vz *= nextSpeed / speed;
+      }
+      if (Math.hypot(state.vx, state.vz) < 0.08) state.vx = state.vz = 0;
+      state.y = ball.radius;
+      state.vy = 0;
+      break;
+    }
+
+    const height = Math.max(0, state.y - ball.radius);
+    const impactTime = (state.vy + Math.sqrt(state.vy ** 2 + 2 * gravity * height)) / gravity;
+    const flightTime = Math.min(remaining, impactTime);
+    state.x += state.vx * flightTime;
+    state.z += state.vz * flightTime;
+    state.y += state.vy * flightTime - 0.5 * gravity * flightTime ** 2;
+    state.vy -= gravity * flightTime;
+    remaining -= flightTime;
+    if (impactTime > flightTime) break;
+
+    state.y = ball.radius;
+    state.bounced = true;
+    state.vx *= 0.94;
+    state.vz *= 0.94;
+    state.vy = Math.abs(state.vy) * 0.61;
+    if (state.vy < 0.7) {
+      state.vy = 0;
+      state.rolling = true;
+    }
+  }
+}
+
 function predictFieldingPlay() {
   const simulation = {
     x: ball.x,
@@ -1718,20 +1767,27 @@ function predictFieldingPlay() {
     vy: ball.vy,
     vz: ball.vz,
     bounced: false,
+    rolling: false,
     touchedRoof: false
   };
-  const sampleStep = 0.04;
-  for (let elapsed = sampleStep; elapsed <= 2.4; elapsed += sampleStep) {
-    simulation.vy -= 9.8 * sampleStep;
-    simulation.x += simulation.vx * sampleStep;
-    simulation.y += simulation.vy * sampleStep;
-    simulation.z += simulation.vz * sampleStep;
-    if (simulation.y <= ball.radius) {
-      simulation.y = ball.radius;
-      simulation.vy = Math.abs(simulation.vy) * 0.61;
-      simulation.vx *= 0.9;
-      simulation.vz *= 0.9;
-      simulation.bounced = true;
+  const groundDrive = shotProfile?.kind === "ground-drive";
+  const sampleStep = groundDrive ? 1 / 120 : 0.04;
+  const predictionDuration = groundDrive ? 6.2 : 2.4;
+  for (let elapsed = sampleStep; elapsed <= predictionDuration; elapsed += sampleStep) {
+    if (groundDrive) {
+      advanceGroundDrive(simulation, sampleStep);
+    } else {
+      simulation.vy -= 9.8 * sampleStep;
+      simulation.x += simulation.vx * sampleStep;
+      simulation.y += simulation.vy * sampleStep;
+      simulation.z += simulation.vz * sampleStep;
+      if (simulation.y <= ball.radius) {
+        simulation.y = ball.radius;
+        simulation.vy = Math.abs(simulation.vy) * 0.61;
+        simulation.vx *= 0.9;
+        simulation.vz *= 0.9;
+        simulation.bounced = true;
+      }
     }
     if (simulation.y >= court.ceiling - ball.radius) {
       simulation.y = court.ceiling - ball.radius;
@@ -1784,6 +1840,7 @@ function predictFieldingPlay() {
         expiresAt: performance.now() + (candidate.time + 0.32) * 1000
       };
     }
+    if (groundDrive && simulation.rolling && !simulation.vx && !simulation.vz) break;
   }
   console.debug("[Fielding V2] No reachable player selected; ball continues to the wall.");
   return null;
@@ -1837,6 +1894,10 @@ function update(dt) {
   }
   if (delivery.phase === "fielderCaught" || delivery.phase === "fielderStopped") {
     updateFielderResolution();
+    return;
+  }
+  if (delivery.phase === "groundStopped") {
+    if (performance.now() >= delivery.resultAt + 700) finishCurrentBall(420);
     return;
   }
   if (delivery.phase === "held" || delivery.phase === "windup" || delivery.phase === "incoming" || delivery.phase === "wicketHit" || delivery.phase === "dead") {
@@ -2060,19 +2121,27 @@ function updateDelivery(dt) {
 }
 
 function updateShot(dt) {
-  ball.vy -= 9.8 * dt;
-  ball.x += ball.vx * dt;
-  ball.y += ball.vy * dt;
-  ball.z += ball.vz * dt;
+  const groundDrive = shotProfile?.kind === "ground-drive";
+  if (groundDrive) {
+    const hadBounced = shotHasBounced;
+    advanceGroundDrive(ball, dt);
+    shotHasBounced = ball.bounced;
+    if (!hadBounced && shotHasBounced) audioManager.playBounce();
+  } else {
+    ball.vy -= 9.8 * dt;
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+    ball.z += ball.vz * dt;
 
-  if (ball.y - ball.radius <= 0) {
-    const firstShotBounce = !shotHasBounced;
-    ball.y = ball.radius;
-    ball.vy = Math.abs(ball.vy) * 0.61;
-    ball.vx *= 0.9;
-    ball.vz *= 0.9;
-    shotHasBounced = true;
-    if (firstShotBounce) audioManager.playBounce();
+    if (ball.y - ball.radius <= 0) {
+      const firstShotBounce = !shotHasBounced;
+      ball.y = ball.radius;
+      ball.vy = Math.abs(ball.vy) * 0.61;
+      ball.vx *= 0.9;
+      ball.vz *= 0.9;
+      shotHasBounced = true;
+      if (firstShotBounce) audioManager.playBounce();
+    }
   }
   if (ball.y + ball.radius >= court.ceiling) {
     ball.y = court.ceiling - ball.radius;
@@ -2105,7 +2174,17 @@ function updateShot(dt) {
     // Rear-wall rebound catches are deliberately deferred beyond this version.
     shotHasTouchedRearWall = true;
   }
-  if (performance.now() >= resetTime || ball.z < court.nearZ + 0.2) finishCurrentBall(450);
+  const shotTimedOut = performance.now() >= resetTime || ball.z < court.nearZ + 0.2;
+  const groundBallStopped = groundDrive && ball.rolling && !ball.vx && !ball.vz;
+  if (groundDrive && !pendingBallResult && (groundBallStopped || shotTimedOut)) {
+    ball.vx = ball.vy = ball.vz = 0;
+    ball.y = ball.radius;
+    delivery.phase = "groundStopped";
+    delivery.resultAt = performance.now();
+    queueBallResult({ label: "Dot ball", status: "Ball stopped — dot ball." });
+    return;
+  }
+  if (shotTimedOut) finishCurrentBall(450);
 }
 
 function releaseMissedFieldingPlay() {
@@ -2394,6 +2473,8 @@ function launchBall(angle, pressedAt) {
   ball.vx = Math.sin(resolvedAngle) * shotSpeed * timing.accuracy;
   ball.vy = shotProfile.verticalVelocity;
   ball.vz = Math.cos(resolvedAngle) * shotSpeed;
+  ball.bounced = false;
+  ball.rolling = false;
   // Pick one reachable defender from the projected path before the ball starts moving.
   // This avoids every fielder reacting late to the same live ball.
   fieldingPlay = predictFieldingPlay();
