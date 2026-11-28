@@ -2376,7 +2376,7 @@ function createTimingProfile() {
   };
 }
 
-function createShotProfile(timing, lofted) {
+function createShotProfile(timing, lofted, timingAtTap = 0.5, deliveryLine = 0, angle = 0) {
   const directionBias = timing.side === "early" ? -0.16 : timing.side === "late" ? 0.16 : 0;
 
   if (!lofted) {
@@ -2406,48 +2406,21 @@ function createShotProfile(timing, lofted) {
     };
   }
 
-  if (timing.band === "perfect") {
-    // A well-timed loft must visibly clear the close ring before it asks anything of
-    // the deeper fielders. That is the reward for choosing the riskier shot.
-    return {
-      kind: "controlled-loft",
-      catchEligible: true,
-      contactHeight: 0.82,
-      verticalVelocity: 10.7,
-      speedMultiplier: 1.05,
-      directionBias: 0
-    };
-  }
-
-  if (timing.band === "good") {
-    return {
-      kind: "lower-loft",
-      catchEligible: true,
-      contactHeight: 0.82,
-      verticalVelocity: 7.45,
-      speedMultiplier: 0.93,
-      directionBias: directionBias * 0.25
-    };
-  }
-
-  if (timing.band === "mistimed") {
-    return {
-      kind: "ballooning-loft",
-      catchEligible: true,
-      contactHeight: 0.82,
-      verticalVelocity: 8.25,
-      speedMultiplier: 0.78,
-      directionBias: directionBias * 0.85
-    };
-  }
-
+  // A delivery nearer the intended side of the bat is easier to hit cleanly.
+  // Both timing and the real incoming line influence every direction equally.
+  const timingError = Math.min(1, Math.abs(timingAtTap - 0.5) / 0.5);
+  const preferredLine = Math.sin(angle) * 0.4;
+  const lineError = Math.min(1, Math.max(0, (Math.abs(deliveryLine - preferredLine) - 0.12) / 1.0));
+  const contactQuality = Math.max(0, 1 - 0.8 * timingError - 0.38 * lineError);
   return {
-    kind: "extreme-loft",
+    kind: "loft",
     catchEligible: true,
     contactHeight: 0.82,
-    verticalVelocity: 9.15,
-    speedMultiplier: 0.7,
-    directionBias: directionBias * 1.5
+    verticalVelocity: 6 + 5.45 * contactQuality + 2 * timingError ** 2,
+    speedMultiplier: 0.7 + 0.35 * contactQuality,
+    directionBias: (timingAtTap - 0.5) * 0.24
+      + Math.max(-1.5, Math.min(1.5, deliveryLine - preferredLine)) * 0.13 * lineError,
+    contactQuality
   };
 }
 
@@ -2464,13 +2437,14 @@ function launchBall(angle, pressedAt) {
   driveAnimation.startedAt = performance.now();
   // Pull the delivery into Lohit's contact area before sending it away from the bat.
   // The whole shot profile is fixed here, before fielders predict its path.
-  shotProfile = createShotProfile(timing, loftSelected);
+  shotProfile = createShotProfile(timing, loftSelected, timingPosition, ball.x, angle);
   const resolvedAngle = clampShotAngle(angle + shotProfile.directionBias);
   ball.x = Math.max(-0.42, Math.min(0.42, ball.x));
   ball.y = Math.max(shotProfile.contactHeight, ball.radius * 1.1);
   ball.z = battingStumpsZ + 0.48;
   const shotSpeed = 20.5 * shotProfile.speedMultiplier;
-  ball.vx = Math.sin(resolvedAngle) * shotSpeed * timing.accuracy;
+  const horizontalAccuracy = loftSelected ? 1 : timing.accuracy;
+  ball.vx = Math.sin(resolvedAngle) * shotSpeed * horizontalAccuracy;
   ball.vy = shotProfile.verticalVelocity;
   ball.vz = Math.cos(resolvedAngle) * shotSpeed;
   ball.bounced = false;
@@ -2487,7 +2461,10 @@ function launchBall(angle, pressedAt) {
   shotHasTouchedRearWall = false;
   resetTime = performance.now() + 6200;
   loftButton.disabled = true;
-  statusElement.textContent = `${timing.label} timing — ${loftSelected ? "lofted" : "grounded"} ball in play…`;
+  const shotDescription = loftSelected
+    ? shotProfile.contactQuality >= 0.93 ? "clean loft" : "lofted shot with less clean contact"
+    : "grounded ball";
+  statusElement.textContent = `${timing.label} timing — ${shotDescription} in play…`;
 }
 
 function getTimingResult(position) {
