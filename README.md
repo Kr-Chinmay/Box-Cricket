@@ -1,27 +1,22 @@
 # Box Cricket browser prototype
 
-This is the first browser-first prototype for the Box Cricket game. It is intentionally a physics test, not the final game.
+Box Cricket is a single-player, four-over chase. The target is 40 runs. The game runs in a modern browser on a phone or computer.
 
-## Play locally
+## How to play
 
-Open `index.html` in a modern browser. Tap or click the left, centre, or right part of the court to choose a lane, then select **Launch ball**.
+1. Select **Start Match**, then tap A–G as the delivery reaches the batter. D aims straight, A–C aim left and E–G aim right.
+2. Watch the timing gauge and the Straight, Leg-spin or Off-spin delivery call. Extreme early or late attempts can miss the ball.
+3. Switch **Loft** on for an aerial shot or off for a ground drive. Fielders can stop the ball or catch eligible aerial shots.
+4. Hit the numbered walls to score. Reach 40 before the innings ends to win.
 
-The ball scores on its first contact with a scoring wall:
+Use **Pause** to pause the match, **How to Play** for the in-game guide and **Sound** to mute or unmute audio. A paused match does not persist after a page refresh.
 
-- Front wall: lower half = 4, upper half = 6
-- Side walls: lower half = 1, upper half = 2
+After Lohit is dismissed, the optional Samrat reward uses a simulated ad for this prototype.
+
+## Run locally
+
+Serve the project directory using a local HTTP server. For example, if Python is installed, run `python -m http.server 8000` in this directory and open `http://localhost:8000/` in a browser.
 
 ## Publish with GitHub Pages
 
-After this repository is pushed to GitHub:
-
-1. Open the repository on GitHub.
-2. Select **Settings** → **Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**.
-4. Choose `main` and `/ (root)`, then select **Save**.
-
-GitHub will display the public browser-test link after deployment.
-
-## Next milestone
-
-Replace the launch control with a bowler delivery, swipe shot direction, and timing gauge.
+Upload the game files and the `assets/optimized-v1` folder while preserving their paths. The original PNG images provide a fallback if an optimized image cannot load. In repository settings, enable **Pages** and select the intended branch and root folder as the source.

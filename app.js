@@ -341,6 +341,15 @@ bonusRewardElement.hidden = true;
 bonusRewardElement.setAttribute("aria-hidden", "true");
 // Freeze Lohit on one correct, compact ready stance before introducing any further
 // movement. A bat swing will be re-added only after this pose is approved in-game.
+function setSpriteSource(image, originalPath) {
+  // Original PNGs keep older browsers and partially uploaded builds playable.
+  image.onerror = () => {
+    image.onerror = null;
+    image.src = originalPath;
+  };
+  image.src = `assets/optimized-v1/${originalPath.replace(/\.png$/, ".webp")}`;
+}
+
 const lohitStanceSprite = new Image();
 let lohitStanceReady = false;
 lohitStanceSprite.onload = () => {
@@ -348,7 +357,7 @@ lohitStanceSprite.onload = () => {
   canvas.classList.remove("is-loading");
   requestAnimationFrame(refreshMenuActionState);
 };
-lohitStanceSprite.src = "lohit-batter-stance-v3.png";
+setSpriteSource(lohitStanceSprite, "lohit-batter-stance-v3.png");
 
 // Frame 1 is always the approved standing pose above. The other three sprites form one
 // deliberately slow, grounded straight drive: small backlift → contact → high finish.
@@ -358,26 +367,30 @@ const lohitDriveMotionSprites = [
   "lohit-drive-followthrough-v3.png"
 ].map((src) => {
   const image = new Image();
-  image.src = src;
+  image.onload = () => requestAnimationFrame(refreshMenuActionState);
+  setSpriteSource(image, src);
   return image;
 });
 
 // The batting order is deliberately data-driven: later we can change player order,
 // artwork, or player-specific abilities here without touching the match rules.
-function loadBatterSprite(src) {
-  const image = new Image();
-  image.src = src;
-  return image;
-}
-
 function createBatter({ id, name, stance, motion, profile }) {
   return {
     id,
     name,
     profile,
-    stance: loadBatterSprite(stance),
-    motion: motion.map(loadBatterSprite)
+    stance: new Image(),
+    motion: motion.map(() => new Image()),
+    spritePaths: { stance, motion },
+    spritesRequested: false
   };
+}
+
+function loadBatterSprites(batter) {
+  if (!batter.spritePaths || batter.spritesRequested) return;
+  batter.spritesRequested = true;
+  setSpriteSource(batter.stance, batter.spritePaths.stance);
+  batter.motion.forEach((sprite, index) => setSpriteSource(sprite, batter.spritePaths.motion[index]));
 }
 
 const batters = [
@@ -424,7 +437,7 @@ bowlerSprite.onload = () => {
   bowlerSpriteReady = true;
   requestAnimationFrame(refreshMenuActionState);
 };
-bowlerSprite.src = "underarm-bowler-yellow-v2.png";
+setSpriteSource(bowlerSprite, "underarm-bowler-yellow-v2.png");
 
 // A dedicated open-palm release pose lets the bowler visibly complete an underarm action,
 // rather than simply sliding the same still image forward.
@@ -435,7 +448,7 @@ bowlerReleaseSprite.onload = () => {
   bowlerReleaseSpriteClean = removeChromaMagenta(bowlerReleaseSprite);
   bowlerReleaseSpriteReady = true;
 };
-bowlerReleaseSprite.src = "underarm-bowler-yellow-release-v1.png";
+setSpriteSource(bowlerReleaseSprite, "underarm-bowler-yellow-release-v1.png");
 
 // The wind-up frame holds the ball behind the bowler's hip, making the delivery read as
 // a real underarm swing: set position → back-swing → open-palm release.
@@ -446,7 +459,7 @@ bowlerWindupSprite.onload = () => {
   bowlerWindupSpriteClean = removeChromaMagenta(bowlerWindupSprite);
   bowlerWindupSpriteReady = true;
 };
-bowlerWindupSprite.src = "underarm-bowler-yellow-windup-v1.png";
+setSpriteSource(bowlerWindupSprite, "underarm-bowler-yellow-windup-v1.png");
 
 const fielderSprite = new Image();
 let fielderSpriteReady = false;
@@ -457,7 +470,7 @@ fielderSprite.onload = () => {
   fielderSpriteReady = true;
   requestAnimationFrame(refreshMenuActionState);
 };
-fielderSprite.src = "fielder-yellow-ready-v1.png";
+setSpriteSource(fielderSprite, "fielder-yellow-ready-v1.png");
 
 const inwardFielderSprite = new Image();
 let inwardFielderSpriteReady = false;
@@ -467,13 +480,13 @@ inwardFielderSprite.onload = () => {
   inwardFielderSpriteReady = true;
   requestAnimationFrame(refreshMenuActionState);
 };
-inwardFielderSprite.src = "fielder-yellow-facing-batter-v1.png";
+setSpriteSource(inwardFielderSprite, "fielder-yellow-facing-batter-v1.png");
 
 // Transparent V2 action poses replace the old effect of merely translating a fixed
 // fielder cutout. Each pose is optional at load time and falls back to the ready sprite.
 function loadTransparentSprite(src) {
   const image = new Image();
-  image.src = src;
+  setSpriteSource(image, src);
   return image;
 }
 
@@ -753,7 +766,8 @@ function visualGameTime() {
 // The start menu waits for the artwork that defines the first frame the player sees.
 // Later batting assets may still stream in safely while Lohit is at the crease.
 function isCoreArenaReady() {
-  return lohitStanceReady && bowlerSpriteReady && fielderSpriteReady && inwardFielderSpriteReady;
+  return lohitStanceReady && lohitDriveMotionSprites.every(isLoaded)
+    && bowlerSpriteReady && fielderSpriteReady && inwardFielderSpriteReady;
 }
 
 function refreshMenuActionState() {
@@ -1033,6 +1047,7 @@ function beginNextBatterTransition(result) {
     endMatch("wicket", result);
     return;
   }
+  loadBatterSprites(nextBatter);
 
   const dismissal = result.dismissal === "caught"
     ? `${dismissed.name} caught by ${result.fielderLabel}`
