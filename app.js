@@ -491,6 +491,9 @@ const court = { halfWidth: 19.7, nearZ: -12, farZ: 22, ceiling: 12 };
 const frontWallScoreDivider = court.ceiling / 2;
 // Compact underarm box-cricket pitch: the bowling end is deliberately much closer than the first prototype.
 const battingStumpsZ = -7.5;
+const playableStartZ = battingStumpsZ + 4.2;
+const playableEndZ = battingStumpsZ + 0.18;
+const playablePerfectZ = battingStumpsZ + 1.45;
 const bowlingStumpsZ = 3.0;
 const bowlingPoppingCreaseZ = bowlingStumpsZ - 1.25;
 // A fielder may leave his marked position by at most 5% of the court's full width.
@@ -552,18 +555,9 @@ let deliveryDeck = [];
 const defaultShotAngle = -30 * Math.PI / 180;
 let shotAngle = defaultShotAngle;
 let loftSelected = false;
-let timingPosition = 0.5;
-let timingRunning = true;
-let timingStartedAt = performance.now();
-let timingProfile = null;
-const timingProfileConfig = {
-  startMinimum: 0.2,
-  startMaximum: 0.8,
-  minAngularVelocity: 0.0011,
-  maxAngularVelocity: 0.00315,
-  perfectDelayAfterPlayableMs: 250,
-  safetyBeforeStumpsMs: 150
-};
+let timingPosition = 0;
+let timingRunning = false;
+let shotAttempted = false;
 let score = 0;
 let wickets = 0;
 let ballsBowled = 0;
@@ -827,7 +821,6 @@ function resumeFrozenMatch() {
   shiftPauseTimestamp(driveAnimation, "startedAt", pausedFor);
   if (rewardResolveAt > 0) rewardResolveAt += pausedFor;
   if (pauseSnapshot?.timingWasRunning) {
-    timingStartedAt += pausedFor;
     timingRunning = true;
   }
 
@@ -2017,10 +2010,7 @@ function releaseDelivery(now) {
   delivery.phase = "incoming";
   delivery.releasedAt = now;
   timingRunning = true;
-  timingStartedAt = now;
-  timingProfile = createTimingProfile();
-  timingPosition = timingProfile.startPosition;
-  timingMarker.style.left = `${timingPosition * 100}%`;
+  updateTimingGauge();
   audioManager.playRelease();
   statusElement.textContent = `Ball released — tap a letter as it reaches ${activeBatter().name}.`;
 }
@@ -2028,9 +2018,10 @@ function releaseDelivery(now) {
 function isBallPlayable() {
   return isMatchActive()
     && delivery.phase === "incoming"
-    && ball.z <= battingStumpsZ + 4.2
+    && !shotAttempted
+    && ball.z <= playableStartZ
     // Once it reaches the wicket line, a late batter has missed the ball.
-    && ball.z >= battingStumpsZ + 0.18;
+    && ball.z >= playableEndZ;
 }
 
 function updateDelivery(dt) {
@@ -2079,7 +2070,7 @@ function updateDelivery(dt) {
 
   // A tap goes straight to contact, so the batter takes his backlift as the ball
   // enters reach. An unplayed delivery naturally carries him back to his stance.
-  driveAnimation.phase = isBallPlayable() ? "backlift" : "idle";
+  if (!shotAttempted) driveAnimation.phase = isBallPlayable() ? "backlift" : "idle";
 
   if (!delivery.bounced && ball.y - ball.radius <= 0) {
     ball.y = ball.radius;
@@ -2270,129 +2261,10 @@ function scoreRuns(runs) {
   resetTime = performance.now() + 1450;
 }
 
-function estimateIncomingPlayableWindow() {
-  // Simulate the same single-bounce underarm path used in updateDelivery. This keeps the
-  // timing model attached to the actual ball rather than to a hard-coded stopwatch.
-  const simulation = {
-    y: ball.y,
-    z: ball.z,
-    vy: ball.vy,
-    vz: ball.vz,
-    bounced: false
-  };
-  const step = 0.005;
-  let playableStartMs = null;
-  let playableEndMs = null;
-
-  for (let elapsed = step; elapsed <= 3; elapsed += step) {
-    if (!simulation.bounced) simulation.vy -= 9.8 * step;
-    if (!simulation.bounced) simulation.y += simulation.vy * step;
-    simulation.z += simulation.vz * step;
-
-    if (!simulation.bounced && simulation.y - ball.radius <= 0) {
-      simulation.y = ball.radius;
-      simulation.vy = 0;
-      simulation.vz *= 0.96;
-      simulation.bounced = true;
-    }
-
-    const isPlayable = simulation.z <= battingStumpsZ + 4.2
-      && simulation.z >= battingStumpsZ + 0.18;
-    if (isPlayable && playableStartMs === null) playableStartMs = elapsed * 1000;
-    if (playableStartMs !== null && simulation.z < battingStumpsZ + 0.18) {
-      playableEndMs = elapsed * 1000;
-      break;
-    }
-  }
-
-  // Safe values keep the timing gauge playable even if we later alter the delivery
-  // and forget to update this helper at the same time.
-  return {
-    playableStartMs: playableStartMs ?? 680,
-    playableEndMs: playableEndMs ?? 1560
-  };
-}
-
-function phaseForTimingStart(position, direction) {
-  const arc = Math.asin(Math.max(-1, Math.min(1, position * 2 - 1)));
-  return direction > 0 ? arc : Math.PI - arc;
-}
-
-function createTimingProfile() {
-  const window = estimateIncomingPlayableWindow();
-  const earliestPerfectMs = window.playableStartMs + timingProfileConfig.perfectDelayAfterPlayableMs;
-  const latestPerfectMs = Math.max(
-    earliestPerfectMs,
-    window.playableEndMs - timingProfileConfig.safetyBeforeStumpsMs
-  );
-
-  // Select an opening position and direction first, then solve the sine sweep speed
-  // so its next centre crossing lands inside the realistic hitting window. Rejection
-  // sampling prevents an extreme marker speed from ever being chosen.
-  for (let attempt = 0; attempt < 48; attempt += 1) {
-    const startPosition = timingProfileConfig.startMinimum
-      + Math.random() * (timingProfileConfig.startMaximum - timingProfileConfig.startMinimum);
-    const direction = Math.random() < 0.5 ? -1 : 1;
-    const phase = phaseForTimingStart(startPosition, direction);
-    const targetPerfectMs = earliestPerfectMs + Math.random() * (latestPerfectMs - earliestPerfectMs);
-    const firstCrossingIndex = Math.floor(phase / Math.PI) + 1;
-
-    for (let crossingOffset = 0; crossingOffset <= 2; crossingOffset += 1) {
-      const crossingPhase = (firstCrossingIndex + crossingOffset) * Math.PI;
-      const angularVelocity = (crossingPhase - phase) / targetPerfectMs;
-      const previousCrossingMs = (crossingPhase - Math.PI - phase) / angularVelocity;
-      const hasNaturalSpeed = angularVelocity >= timingProfileConfig.minAngularVelocity
-        && angularVelocity <= timingProfileConfig.maxAngularVelocity;
-      const hasNoEarlierPlayablePerfect = previousCrossingMs < window.playableStartMs - 50;
-      if (hasNaturalSpeed && hasNoEarlierPlayablePerfect) {
-        return {
-          startPosition,
-          initialDirection: direction,
-          phase,
-          angularVelocity,
-          perfectCrossAtMs: targetPerfectMs,
-          playableStartMs: window.playableStartMs,
-          playableEndMs: window.playableEndMs
-        };
-      }
-    }
-  }
-
-  // A guaranteed fair fallback for unusual future delivery values. It still begins
-  // in the central band and reaches Perfect while the ball is playable.
-  const startPosition = 0.74;
-  const direction = 1;
-  const phase = phaseForTimingStart(startPosition, direction);
-  const targetPerfectMs = (earliestPerfectMs + latestPerfectMs) / 2;
-  const crossingPhase = (Math.floor(phase / Math.PI) + 1) * Math.PI;
-  return {
-    startPosition,
-    initialDirection: direction,
-    phase,
-    angularVelocity: (crossingPhase - phase) / targetPerfectMs,
-    perfectCrossAtMs: targetPerfectMs,
-    playableStartMs: window.playableStartMs,
-    playableEndMs: window.playableEndMs
-  };
-}
-
 function createShotProfile(timing, lofted, timingAtTap = 0.5, deliveryLine = 0, angle = 0) {
   const directionBias = timing.side === "early" ? -0.16 : timing.side === "late" ? 0.16 : 0;
 
   if (!lofted) {
-    if (timing.isExtreme) {
-      // The only Loft Off aerial risk: an obvious top-edge or early/late pop-up.
-      // It remains deterministic and is catchable only if it physically reaches hands.
-      return {
-        kind: "ground-pop-up",
-        catchEligible: true,
-        contactHeight: 0.82,
-        verticalVelocity: 6.15,
-        speedMultiplier: 0.76,
-        directionBias: directionBias * 1.45
-      };
-    }
-
     // Normal Loft Off batting is deliberately kept below catching height and lands
     // before the inner ring. The value is a low driven bounce, not a disguised loft.
     const isGoodOrPerfect = timing.band === "good" || timing.band === "perfect";
@@ -2424,17 +2296,24 @@ function createShotProfile(timing, lofted, timingAtTap = 0.5, deliveryLine = 0, 
   };
 }
 
-function launchBall(angle, pressedAt) {
+function launchBall(angle) {
   if (shotTargets.disabled || !isBallPlayable()) return;
+  // Sample the displayed ball position at the instant the target is pressed.
+  updateTimingGauge();
+  const timing = getTimingResult(timingPosition);
+  shotAttempted = true;
   shotTargets.disabled = true;
   shotAngle = angle;
-  // Sample the same timing profile at initial contact with the button.
-  updateTimingGauge(pressedAt);
-  const timing = getTimingResult(timingPosition);
-  audioManager.playBat(timing);
   timingRunning = false;
   driveAnimation.phase = "contact";
   driveAnimation.startedAt = performance.now();
+  if (timing.isExtreme) {
+    inPlay = true;
+    loftButton.disabled = true;
+    statusElement.textContent = `${timing.label} — missed the ball!`;
+    return;
+  }
+  audioManager.playBat(timing);
   // Pull the delivery into Lohit's contact area before sending it away from the bat.
   // The whole shot profile is fixed here, before fielders predict its path.
   shotProfile = createShotProfile(timing, loftSelected, timingPosition, ball.x, angle);
@@ -2468,8 +2347,7 @@ function launchBall(angle, pressedAt) {
 }
 
 function getTimingResult(position) {
-  // The bands intentionally make 60% of the bar a rewarding Good/Perfect window.
-  // The outer 20% is still demanding and is the only source of Loft Off pop-ups.
+  // The outer bands are missed swings; the other bands make contact.
   if (position < 0.1) return { label: "Early", band: "extreme", side: "early", isExtreme: true, accuracy: 0.64 };
   if (position < 0.2) return { label: "Mistimed early", band: "mistimed", side: "early", isExtreme: false, accuracy: 0.78 };
   if (position < 0.35) return { label: "Good", band: "good", side: "early", isExtreme: false, accuracy: 0.94 };
@@ -2479,12 +2357,14 @@ function getTimingResult(position) {
   return { label: "Late", band: "extreme", side: "late", isExtreme: true, accuracy: 0.64 };
 }
 
-function updateTimingGauge(now) {
-  // Each released ball owns a smooth sine profile. The phase is chosen at release so
-  // its Perfect crossing occurs during this specific ball's playable shot window.
-  if (!timingRunning || !timingProfile) return;
-  const elapsed = now - timingStartedAt;
-  timingPosition = (Math.sin(timingProfile.phase + elapsed * timingProfile.angularVelocity) + 1) / 2;
+function updateTimingGauge() {
+  if (!timingRunning || delivery.phase !== "incoming") return;
+  // The centre of Perfect sits nearer the bat, while both extreme bands remain
+  // inside the existing playable portion of the delivery.
+  const progress = ball.z >= playablePerfectZ
+    ? 0.5 * (playableStartZ - ball.z) / (playableStartZ - playablePerfectZ)
+    : 0.5 + 0.5 * (playablePerfectZ - ball.z) / (playablePerfectZ - playableEndZ);
+  timingPosition = Math.max(0, Math.min(1, progress));
   timingMarker.style.left = `${timingPosition * 100}%`;
 }
 
@@ -2498,6 +2378,7 @@ function resetBall(message) {
   delivery.spin = null;
   placeBallInBowlerHand();
   inPlay = false;
+  shotAttempted = false;
   scoredThisBall = false;
   shotWasLofted = false;
   shotProfile = null;
@@ -2511,10 +2392,9 @@ function resetBall(message) {
   });
   driveAnimation.phase = "idle";
   timingRunning = false;
-  timingProfile = null;
   audioManager.resetBallCallLock();
-  timingPosition = 0.5;
-  timingMarker.style.left = "50%";
+  timingPosition = 0;
+  timingMarker.style.left = "0%";
   loftButton.disabled = false;
   statusElement.textContent = message;
 }
@@ -2544,8 +2424,8 @@ function showShotSelection() {
 function frame(now) {
   const dt = Math.min(0.033, (now - lastFrame) / 1000);
   lastFrame = now;
-  updateTimingGauge(now);
   update(dt);
+  updateTimingGauge();
   const disableTargets = !isBallPlayable();
   if (shotTargets.disabled !== disableTargets) shotTargets.disabled = disableTargets;
   drawCourt();
@@ -2557,12 +2437,12 @@ Array.from(shotTargets.elements).forEach((button, index, buttons) => {
   const angle = (index / (buttons.length - 1) * 2 - 1) * 70 * Math.PI / 180;
   button.style.setProperty("--position", `${index / (buttons.length - 1) * 100}%`);
   button.addEventListener("pointerdown", (event) => {
-    if (event.isPrimary && event.button === 0) launchBall(angle, event.timeStamp);
+    if (event.isPrimary && event.button === 0) launchBall(angle);
   });
   // Keyboard and assistive activations have no pointer press. Ignore the
   // follow-up click produced when a touch or mouse button is released.
   button.addEventListener("click", (event) => {
-    if (event.detail === 0 && !event.pointerType) launchBall(angle, event.timeStamp);
+    if (event.detail === 0 && !event.pointerType) launchBall(angle);
   });
 });
 loftButton.addEventListener("click", toggleLoft);
