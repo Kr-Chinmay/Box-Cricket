@@ -42,6 +42,12 @@ const openHowToPlayButton = document.getElementById("open-how-to-play");
 const howToPlayScreenElement = document.getElementById("how-to-play-screen");
 const closeHowToPlayButton = document.getElementById("close-how-to-play");
 const soundToggleButton = document.getElementById("sound-toggle");
+const tutorialElement = document.getElementById("tutorial");
+const tutorialMessage = document.getElementById("tutorial-message");
+const tutorialContinue = document.getElementById("tutorial-continue");
+const tutorialSkip = document.getElementById("tutorial-skip");
+const tutorialSkipPaused = document.getElementById("tutorial-skip-paused");
+const tutorialSkipGuide = document.getElementById("tutorial-skip-guide");
 
 // Effects and ambience are synthesized locally. The four short callouts below are
 // original, locally generated assets—not copied broadcasts, game samples, or an
@@ -572,6 +578,8 @@ const deliveryDelayMs = 2200;
 const deliveryWindupMs = 750;
 const matchConfig = { target: 40, totalBalls: 24, maxWickets: ordinaryLineup.length };
 let deliveryDeck = [];
+const tutorial = { active: false, stage: "", ball: 1, shotPlayed: false };
+const tutorialDelivery = { type: "straight", outcome: "miss", missSide: "off", bounceX: 0.72, finalTargetX: 0.72 };
 // Open with the shot guide 30° toward leg side (screen-left), clear of the bowler and front-wall labels.
 const defaultShotAngle = -30 * Math.PI / 180;
 let shotAngle = defaultShotAngle;
@@ -803,6 +811,8 @@ function showGameMenu(mode) {
   gameMenuElement.hidden = false;
   gameMenuElement.setAttribute("aria-hidden", "false");
   startResumeButton.textContent = mode === "resume" ? "Resume Match" : "Start Match";
+  tutorialSkipPaused.hidden = !(tutorial.active && mode === "resume");
+  tutorialSkipGuide.hidden = !(tutorial.active && mode === "resume");
   if (mode === "resume") {
     gameMenuTitleElement.textContent = "Match paused";
     menuSummaryElement.textContent = "Your match is waiting exactly where you left it.";
@@ -857,7 +867,7 @@ function resumeFrozenMatch() {
   audioManager.startForGameplay();
   lastFrame = now;
   if (startingFresh) {
-    statusElement.textContent = `Ball ${ballsBowled + 1} of ${matchConfig.totalBalls} — choose Loft if you want a lofted shot.`;
+    startTutorial();
   }
 }
 
@@ -893,6 +903,108 @@ function showFreshStartMenu() {
   shotTargets.disabled = true;
   loftButton.disabled = true;
   showGameMenu("start");
+}
+
+function showTutorialMessage(message, showContinue = true) {
+  tutorialMessage.textContent = message;
+  tutorialContinue.hidden = !showContinue;
+  tutorialContinue.disabled = false;
+}
+
+function startTutorial() {
+  tutorial.active = true;
+  tutorial.stage = "intro";
+  tutorial.ball = 1;
+  tutorial.shotPlayed = false;
+  tutorialElement.hidden = false;
+  delivery.phase = "tutorialWait";
+  timingRunning = false;
+  shotTargets.disabled = true;
+  loftButton.disabled = true;
+  showTutorialMessage("Tap D to play straight. A–C aim left and E–G aim right.");
+}
+
+function startTutorialBall() {
+  tutorial.stage = "playing";
+  tutorial.shotPlayed = false;
+  pendingBallResult = null;
+  loftButton.classList.remove("tutorial-highlight");
+  showTutorialMessage("Tap a letter as the ball reaches Lohit. Watch the timing marker.", false);
+  resetBall("Practice ball — tap a letter as the ball reaches Lohit.");
+}
+
+function tutorialResultText(result) {
+  if (result.wicket) {
+    return result.dismissal === "caught"
+      ? `Caught${result.fielderLabel ? ` by ${result.fielderLabel}` : ""}.`
+      : "Bowled.";
+  }
+  if (result.runs > 0) return `${result.runs} run${result.runs === 1 ? "" : "s"}! The ball reached a scoring wall.`;
+  if (result.label?.toLowerCase().includes("stopped by")) return `${result.label}.`;
+  return result.status || "Dot ball — no score.";
+}
+
+function finishTutorialBall(result) {
+  delivery.phase = "tutorialWait";
+  timingRunning = false;
+  shotTargets.disabled = true;
+  loftButton.disabled = true;
+  inPlay = false;
+  if (!tutorial.shotPlayed) {
+    tutorial.stage = "retry";
+    showTutorialMessage(`${tutorialResultText(result)} Tap Continue to try again.`);
+  } else {
+    tutorial.stage = tutorial.ball === 1 ? "firstResult" : "secondResult";
+    showTutorialMessage(`${tutorialResultText(result)} Tap Continue.`);
+  }
+}
+
+function continueTutorial() {
+  if (!tutorial.active || !isMatchActive() || delivery.phase !== "tutorialWait") return;
+  if (tutorial.stage === "intro" || tutorial.stage === "retry") {
+    startTutorialBall();
+  } else if (tutorial.stage === "firstResult") {
+    tutorial.stage = "loftSetup";
+    loftButton.disabled = false;
+    loftButton.classList.add("tutorial-highlight");
+    showTutorialMessage("Turn Loft on for a higher, riskier shot, then tap Continue.");
+    tutorialContinue.disabled = !loftSelected;
+  } else if (tutorial.stage === "loftSetup" && loftSelected) {
+    tutorial.ball = 2;
+    startTutorialBall();
+  } else if (tutorial.stage === "secondResult") {
+    tutorial.stage = "finish";
+    showTutorialMessage("Reach 40 runs in 4 overs. Fielders can stop shots or catch balls hit in the air.");
+  } else if (tutorial.stage === "finish") {
+    finishTutorial();
+  }
+}
+
+function finishTutorial() {
+  if (!tutorial.active) return;
+  const wasPaused = matchState === "paused";
+  tutorial.active = false;
+  tutorial.stage = "";
+  tutorialElement.hidden = true;
+  tutorialSkipPaused.hidden = true;
+  tutorialSkipGuide.hidden = true;
+  loftButton.classList.remove("tutorial-highlight");
+  loftSelected = false;
+  loftButton.classList.remove("is-selected");
+  loftButton.setAttribute("aria-pressed", "false");
+  loftButton.textContent = "Loft: Off";
+  shotAngle = defaultShotAngle;
+  pendingBallResult = null;
+  if (wasPaused) {
+    matchState = "playing";
+    pauseSnapshot = null;
+    hideGameMenu();
+    pauseButton.disabled = false;
+  }
+  audioManager.pauseForOverlay();
+  audioManager.startForGameplay();
+  lastFrame = performance.now();
+  resetBall(`Ball ${ballsBowled + 1} of ${matchConfig.totalBalls} — choose Loft if you want a lofted shot.`);
 }
 
 function formatOvers(ballCount) {
@@ -950,6 +1062,11 @@ function finishCurrentBall(delayMs = 500) {
 function completeBall() {
   if (!isMatchActive()) return;
   const result = pendingBallResult || { runs: 0, wicket: false, label: "Dot ball" };
+  if (tutorial.active) {
+    pendingBallResult = null;
+    finishTutorialBall(result);
+    return;
+  }
   score += result.runs;
   wickets += result.wicket ? 1 : 0;
   ballsBowled += 1;
@@ -1204,6 +1321,12 @@ function endMatch(reason, result = null) {
 }
 
 function startNewMatch() {
+  tutorial.active = false;
+  tutorial.stage = "";
+  tutorialElement.hidden = true;
+  tutorialSkipPaused.hidden = true;
+  tutorialSkipGuide.hidden = true;
+  loftButton.classList.remove("tutorial-highlight");
   score = 0;
   wickets = 0;
   ballsBowled = 0;
@@ -1745,7 +1868,7 @@ function drawWallLabel(text, x, y, z, color, fontSize) {
 function drawBall() {
   // The held and wind-up sprite frames already contain the ball in the bowler's hand.
   // Draw the canvas ball only after his palm opens, so it visibly leaves that hand.
-  if (["held", "windup", "dead", "bonusOffer", "rewardMock", "inningsBreak", "batterChange", "complete"].includes(delivery.phase)) return;
+  if (["held", "windup", "dead", "bonusOffer", "rewardMock", "inningsBreak", "tutorialWait", "batterChange", "complete"].includes(delivery.phase)) return;
   const p = project(ball.x, ball.y, ball.z);
   const radius = Math.max(1.4, 5.46 * p.scale);
   const glow = ctx.createRadialGradient(p.x - radius * 0.25, p.y - radius * 0.3, 1, p.x, p.y, radius * 1.25);
@@ -1974,7 +2097,7 @@ function setFieldPlacement(type) {
 
 function update(dt) {
   if (!isMatchActive()) return;
-  if (delivery.phase === "bonusOffer" || delivery.phase === "inningsBreak") return;
+  if (delivery.phase === "bonusOffer" || delivery.phase === "inningsBreak" || delivery.phase === "tutorialWait") return;
   if (delivery.phase === "rewardMock") {
     updateBonusRewardFlow();
     return;
@@ -2091,7 +2214,7 @@ function missBallStatus() {
 
 function beginDelivery(now) {
   if (!isMatchActive()) return;
-  delivery.plan = deliveryDeck[ballsBowled] || createPlannedDelivery("straight", "miss");
+  delivery.plan = tutorial.active ? tutorialDelivery : deliveryDeck[ballsBowled] || createPlannedDelivery("straight", "miss");
   delivery.phase = "windup";
   delivery.windupAt = now;
   timingRunning = false;
@@ -2412,6 +2535,7 @@ function launchBall(angle) {
     statusElement.textContent = `${timing.label} — missed the ball!`;
     return;
   }
+  if (tutorial.active) tutorial.shotPlayed = true;
   audioManager.playBat(timing);
   // Pull the delivery into Lohit's contact area before sending it away from the bat.
   // The whole shot profile is fixed here, before fielders predict its path.
@@ -2472,7 +2596,7 @@ function resetBall(message) {
   delivery.phase = "held";
   delivery.nextAt = performance.now() + deliveryDelayMs;
   delivery.bounced = false;
-  delivery.plan = deliveryDeck[ballsBowled] || null;
+  delivery.plan = tutorial.active ? tutorialDelivery : deliveryDeck[ballsBowled] || null;
   setFieldPlacement(delivery.plan?.type);
   delivery.spin = null;
   placeBallInBowlerHand();
@@ -2510,6 +2634,7 @@ function toggleLoft() {
   loftButton.classList.toggle("is-selected", loftSelected);
   loftButton.setAttribute("aria-pressed", String(loftSelected));
   loftButton.textContent = loftSelected ? "Loft: On" : "Loft: Off";
+  if (tutorial.active && tutorial.stage === "loftSetup") tutorialContinue.disabled = !loftSelected;
   showShotSelection();
 }
 
@@ -2545,6 +2670,16 @@ Array.from(shotTargets.elements).forEach((button, index, buttons) => {
   });
 });
 loftButton.addEventListener("click", toggleLoft);
+tutorialContinue.addEventListener("click", () => {
+  audioManager.playUi();
+  continueTutorial();
+});
+[tutorialSkip, tutorialSkipPaused, tutorialSkipGuide].forEach((button) => {
+  button.addEventListener("click", () => {
+    audioManager.playUi();
+    finishTutorial();
+  });
+});
 inningsBreakContinue.addEventListener("click", () => {
   audioManager.playUi();
   continueInnings();

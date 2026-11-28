@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#07120d">
     <title>Box Cricket — Physics Prototype</title>
-    <link rel="stylesheet" href="styles.css?v=wicket-over-screens-v1">
+    <link rel="stylesheet" href="styles.css?v=live-tutorial-v1">
   </head>
   <body>
     <main class="game-shell">
@@ -27,6 +27,14 @@
           <button id="pause-match" class="pause-button" type="button" aria-label="Pause match">Pause</button>
         </div>
       </div>
+
+      <section id="tutorial" class="tutorial" aria-label="Practice tutorial" hidden>
+        <p id="tutorial-message" aria-live="polite"></p>
+        <div class="tutorial-actions">
+          <button id="tutorial-continue" type="button">Continue</button>
+          <button id="tutorial-skip" type="button">Skip</button>
+        </div>
+      </section>
 
       <div class="court-area">
         <canvas id="game" class="is-loading" width="420" height="760" aria-label="Box Cricket playable court"></canvas>
@@ -52,6 +60,7 @@
           <div class="menu-actions">
             <button id="start-resume" class="start-button" type="button" disabled>Start Match</button>
             <button id="open-how-to-play" class="how-to-play-button" type="button">How to Play</button>
+            <button id="tutorial-skip-paused" class="how-to-play-button" type="button" hidden>Skip Tutorial</button>
           </div>
         </div>
 
@@ -71,6 +80,7 @@
               <li>After Lohit is out, Samrat may be unlocked through the optional reward choice.</li>
             </ol>
             <button id="close-how-to-play" class="back-button" type="button">Back</button>
+            <button id="tutorial-skip-guide" class="back-button tutorial-guide-skip" type="button" hidden>Skip Tutorial</button>
           </div>
         </div>
       </section>
@@ -120,6 +130,6 @@
       </section>
     </main>
     <!-- Version the game script itself so GitHub Pages/browser caches cannot retain an older build. -->
-    <script src="app.js?v=wicket-over-screens-v1"></script>
+    <script src="app.js?v=live-tutorial-v1"></script>
   </body>
 </html>
